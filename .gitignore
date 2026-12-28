@@ -20,3 +20,9 @@ imap/processed.json
 # Скачанные чеки ОФД (много файлов, генерируются скриптом)
 imap/pofd_checks/
 imap/attachments/
+
+# Test artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
