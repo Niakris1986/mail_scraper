@@ -112,10 +112,16 @@ app_password=...              # пароль для ВНЕШНЕГО ПРИЛО�
 3. Тип доступа: «Полный доступ к Почте».
 4. Скопируйте пароль (показывается один раз) и положите в `.env` → `app_password`.
 
-Подробнее — в `instructions.md` и
+Подробнее — в `imap\instructions.md` и
 <https://help.mail.ru/mail/security/protection/external>.
 
 `.env` добавлен в `.gitignore` проекта — в репозиторий не попадает.
+Вместо него в git лежит `.env_example` с заглушками: скопируйте его в `.env`
+и подставьте свои значения:
+
+```powershell
+Copy-Item .env_example .env
+```
 
 ---
 
@@ -340,7 +346,7 @@ TOTAL                         188      1    99%
 - обработанные `Message-ID` → `imap\processed.json` (чтобы не качать заново);
 - лог → `imap\parser.log`.
 
-Ключевой момент (см. `instructions.md`): условие поиска передавать
+Ключевой момент (см. `imap\instructions.md`): условие поиска передавать
 **отдельными аргументами**:
 
 ```python
@@ -401,7 +407,7 @@ mail.search("UTF-8", "FROM", '"noreply@chek.pofd.ru"')   # ✅
 Раньше в проекте был Selenium (портативный Firefox + geckodriver) для
 mail.ru с ручным проходом капчи/2FA. От него отказались: IMAP проще, быстрее
 и стабильнее. Пакет `selenium` из `.venv` удалён, браузерные папки —
-тоже. См. сравнение в `instructions.md`.
+тоже. См. сравнение в `imap\instructions.md`.
 
 ---
 
