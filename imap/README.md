@@ -27,10 +27,11 @@ pofd_checks\<id курса>\check_<дата>_<сумма>.pdf
 6. [Как определяется ID курса, дата и сумма](#как-определяется-id-курса-дата-и-сумма)
 7. [Формат результата](#формат-результата)
 8. [Повторный запуск и дубли](#повторный-запуск-и-дубли)
-9. [Отдельный парсер `parser.py`](#отдельный-парсер-parserpy)
-10. [Окружение и зависимости](#окружение-и-зависимости)
-11. [Частые проблемы](#частые-проблемы)
-12. [Что НЕ используется: Selenium](#что-не-используется-selenium)
+9. [Тесты](#тесты)
+10. [Отдельный парсер `parser.py`](#отдельный-парсер-parserpy)
+11. [Окружение и зависимости](#окружение-и-зависимости)
+12. [Частые проблемы](#частые-проблемы)
+13. [Что НЕ используется: Selenium](#что-не-используется-selenium)
 
 ---
 
@@ -39,17 +40,25 @@ pofd_checks\<id курса>\check_<дата>_<сумма>.pdf
 ```
 C:\workspace\mail_scraper\
 ├── .env                     # секреты: логин, пароль приложения (в .gitignore!)
+├── .env_example             # шаблон .env с заглушками (в git)
 ├── .gitignore
+├── pytest.ini               # конфигурация pytest (testpaths = tests)
+├── requirements.txt         # зависимости проекта
+├── requirements-dev.txt     # + pytest, pytest-cov
 ├── .venv\                   # виртуальное окружение Python 3.14.6
+├── tests\
+│   ├── conftest.py               # добавляет imap\ в sys.path
+│   ├── test_pofd_common.py       # тесты утилит pofd_common.py
+│   └── test_pofd_check_to_pdf.py # тесты основного скрипта
 └── imap\
     ├── pofd_common.py       # общие настройки и утилиты (IMAP, разбор чека)
     ├── pofd_check_to_pdf.py # ОСНОВНОЙ скрипт: скачать чеки → HTML + PDF по курсам
     ├── parser.py            # отдельный, самостоятельный парсер почты (другой сценарий)
     ├── instructions.md      # заметки по подходам к IMAP (справочно)
-    ├── parser.log           # лог работы parser.py
-    ├── processed.json       # состояние parser.py (обработанные Message-ID)
-    ├── attachments\         # вложения, которые сохраняет parser.py
-    └── pofd_checks\         # РЕЗУЛЬТАТ: чеки, разложенные по <id курса>\ и unknown\
+    ├── parser.log           # лог работы parser.py (в .gitignore)
+    ├── processed.json       # состояние parser.py (в .gitignore)
+    ├── attachments\         # вложения, которые сохраняет parser.py (в .gitignore)
+    └── pofd_checks\         # РЕЗУЛЬТАТ: чеки по <id курса>\ и unknown\ (в .gitignore)
 ```
 
 ---
@@ -255,9 +264,62 @@ imap\pofd_checks\
   письмо считается обработанным → `"skip"`;
 - иначе создаётся новый файл с ближайшим свободным именем (`next_free_base`).
 
-Итог: доккачиваются только недостающие чеки, без дублей.
+Итог: докачиваются только недостающие чеки, без дублей.
 
 > Если нужно **перекачать всё заново** — удалите `pofd_checks` и запустите скрипт.
+
+---
+
+## Тесты
+
+Тесты лежат в `tests\` и **не требуют сети и реальной почты**: IMAP
+подменяется (`monkeypatch`), каталог результатов — временный (`tmp_path`).
+
+**Запуск из корня проекта:**
+
+```powershell
+C:\workspace\mail_scraper\.venv\Scripts\python.exe -m pytest
+```
+
+**С покрытием:**
+
+```powershell
+C:\workspace\mail_scraper\.venv\Scripts\python.exe -m pytest --cov=pofd_common --cov=pofd_check_to_pdf --cov-report=term-missing
+```
+
+Текущий результат:
+
+```
+54 passed
+
+Name                        Stmts   Miss  Cover
+------------------------------------------------
+imap\pofd_check_to_pdf.py      81      1    99%
+imap\pofd_common.py           107      0   100%
+------------------------------------------------
+TOTAL                         188      1    99%
+```
+
+**Что покрыто:**
+
+| Файл | Что проверяется |
+|------|-----------------|
+| `test_pofd_common.py` | `decode_header_value` (None/ASCII/RFC2047/битая кодировка), `get_html_body` (HTML, нет HTML, windows-1251), `html_to_text` (теги, `<script>/<style>`, `<br>`, `&amp;`, пробелы), `safe_filename_part`, `parse_receipt` (ID курса, запасной `#id-…`, приоритет «к курсу», `unknown`, `nodate`/`nosum`, сумма с пробелами/запятой), `matching_bases` / `next_free_base` (`_1`, `_10`, директории, занятость одного расширения), `search_pofd_ids` (ok/пусто/`NO`), `connect_mail` (нет кредов → `SystemExit`, успешный `login`), `fetch_message` (ok/`NO`/пусто) |
+| `test_pofd_check_to_pdf.py` | `build_pdf` (создаёт `%PDF`, экранирует `< &`, пустой текст), `save_receipt` (html+pdf в папку курса, `unknown`, `"skip"` при повторе, `None` без HTML, windows-1251), `main` (полный цикл с подменённым IMAP, повторный запуск, «Писем нет», ошибка сохранения не прерывает цикл, `fetch`→`None`, `logout()` в `finally`, сбой `logout()` глотается) |
+
+**Как устроены тесты:**
+
+- `tests\conftest.py` добавляет `imap\` в `sys.path` — модули импортируются
+  как `pofd_common` / `pofd_check_to_pdf`;
+- `FakeMail` / `FakeIMAP` — минимальные имитации `imaplib.IMAP4_SSL`;
+- `OUT_DIR` подменяется на `tmp_path` фикстурой `out_dir`, так что реальная
+  папка `imap\pofd_checks\` во время тестов не трогается;
+- `make_receipt_msg()` собирает письмо с HTML-телом «как у ОФД».
+
+**Известное ограничение (зафиксировано тестом
+`test_main_fetch_error_propagates`):** `main()` ловит исключения только вокруг
+`save_receipt`; сбой `fetch_message` прервёт цикл (соединение всё равно
+закроется в `finally`).
 
 ---
 
@@ -305,11 +367,16 @@ mail.search("UTF-8", "FROM", '"noreply@chek.pofd.ru"')   # ✅
 | `reportlab` | генерация PDF |
 | `pillow` | зависимость reportlab |
 | `charset-normalizer`, `pip` | прочее |
+| `pytest`, `pytest-cov` | тесты и покрытие (только для разработки) |
 
-Установка при необходимости:
+Зависимости закреплены в файлах:
 
 ```powershell
-C:\workspace\mail_scraper\.venv\Scripts\python.exe -m pip install python-dotenv reportlab
+# установить рабочее окружение
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# + инструменты для тестов
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
 Зависимости: `imaplib`, `email`, `re`, `html`, `pathlib` — стандартная библиотека.
@@ -344,5 +411,6 @@ mail.ru с ручным проходом капчи/2FA. От него отка�
   «Чеки» = `INBOX/Receipts`, «Входящие» = `INBOX`.
 - Большое письмо: `FETCH (RFC822)` грузит письмо целиком в память — для чеков
   ОФД это некритично.
-- Скрытые/генерируемые файлы в `.gitignore`: `.env`, `.venv/`, `__pycache__/`,
-  `imap/pofd_checks/`, `imap/attachments/`, `*.log`.
+- Генерируемые файлы в `.gitignore`: `.env`, `.venv/`, `__pycache__/`,
+  `imap/pofd_checks/`, `imap/attachments/`, `*.log`, `.pytest_cache/`,
+  `.coverage`, `htmlcov/`, `coverage.xml`.
